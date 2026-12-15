@@ -74,9 +74,9 @@ function TargetBadge({ issue, now }: { issue: Issue; now: number }) {
 }
 
 export default function App() {
-  const [issues, setIssues] = usePersisted<Issue[]>("handoff.v2.issues", SEED_ISSUES);
-  const [handoffs, setHandoffs] = usePersisted<Handoff[]>("handoff.v2.notes", SEED_HANDOFFS);
-  const [checklist, setChecklist] = usePersisted<ChecklistItem[]>("handoff.v2.checklist", SEED_CHECKLIST);
+  const [issues, setIssues] = usePersisted<Issue[]>("handoff.issues", SEED_ISSUES);
+  const [handoffs, setHandoffs] = usePersisted<Handoff[]>("handoff.notes", SEED_HANDOFFS);
+  const [checklist, setChecklist] = usePersisted<ChecklistItem[]>("handoff.checklist", SEED_CHECKLIST);
   const [status, setStatus] = useState(() => liveStatus());
   const [now, setNow] = useState(() => Date.now());
   const [from, setFrom] = useState<string>("night");
