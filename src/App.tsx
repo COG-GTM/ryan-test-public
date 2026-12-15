@@ -51,10 +51,10 @@ function clockET(): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-function usePersisted<T>(key: string, initial: T) {
+function usePersisted<T>(key: string, initial: T, merge: (saved: T) => T = (saved) => saved) {
   const [value, setValue] = useState<T>(() => {
     const saved = localStorage.getItem(key);
-    return saved ? (JSON.parse(saved) as T) : initial;
+    return saved ? merge(JSON.parse(saved) as T) : initial;
   });
   useEffect(() => localStorage.setItem(key, JSON.stringify(value)), [key, value]);
   return [value, setValue] as const;
@@ -74,7 +74,10 @@ function TargetBadge({ issue, now }: { issue: Issue; now: number }) {
 }
 
 export default function App() {
-  const [issues, setIssues] = usePersisted<Issue[]>("handoff.issues", SEED_ISSUES);
+  const [issues, setIssues] = usePersisted<Issue[]>("handoff.issues", SEED_ISSUES, (saved) => [
+    ...saved,
+    ...SEED_ISSUES.filter((seed) => !saved.some((i) => i.id === seed.id)),
+  ]);
   const [handoffs, setHandoffs] = usePersisted<Handoff[]>("handoff.notes", SEED_HANDOFFS);
   const [checklist, setChecklist] = usePersisted<ChecklistItem[]>("handoff.checklist", SEED_CHECKLIST);
   const [status, setStatus] = useState(() => liveStatus());
