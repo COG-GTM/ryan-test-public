@@ -30,8 +30,8 @@ body {
   gap: 16px;
   padding: 16px 20px;
   border-radius: 8px;
-  background: rgb(var(--bg-accent-secondary));
-  border: 1px solid rgb(var(--border-accent-primary));
+  background: rgb(var(--bg-green));
+  border: 1px solid rgb(var(--brand-green));
 }
 
 .banner-title {
