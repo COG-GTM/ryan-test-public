@@ -4,6 +4,12 @@ import {
   Button,
   Footnote,
   PageLayout,
+  Sheet,
+  SheetBody,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
   SimpleSelect,
   StatCard,
   StatCardCaption,
@@ -19,6 +25,7 @@ import {
 } from "@devin/ds-kit";
 import { SESSIONS, liveStatus, nowET, type SessionId } from "./data/sessions";
 import {
+  CRITICAL_TARGET_MINUTES,
   SEED_CHECKLIST,
   SEED_HANDOFFS,
   SEED_ISSUES,
@@ -27,6 +34,7 @@ import {
   type Issue,
   type Severity,
 } from "./data/seed";
+import { addUpdate, canResolve, minutesLeft, startRemediation, toggleStep } from "./data/remediation";
 
 const SEVERITY_VARIANT: Record<Severity, "destructive" | "warning" | "blue" | "default"> = {
   Critical: "destructive",
@@ -38,6 +46,11 @@ const SEVERITY_VARIANT: Record<Severity, "destructive" | "warning" | "blue" | "d
 const sessionLabel = (id: SessionId) => SESSIONS.find((s) => s.id === id)?.label ?? id;
 const sessionOptions = SESSIONS.map((s) => ({ value: s.id, label: s.label }));
 
+function clockET(): string {
+  const { hour, minute } = nowET();
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
 function usePersisted<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     const saved = localStorage.getItem(key);
@@ -47,37 +60,77 @@ function usePersisted<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
+function TargetBadge({ issue, now }: { issue: Issue; now: number }) {
+  const left = minutesLeft(issue, now);
+  if (left === undefined) return <Badge variant="destructive">Not started</Badge>;
+  if (left < 0) return <Badge variant="warning-solid">{-left} min overdue</Badge>;
+  return <Badge variant={left <= 10 ? "warning" : "blue"}>{left} min left</Badge>;
+}
+
 export default function App() {
-  const [issues, setIssues] = usePersisted<Issue[]>("handoff.issues", SEED_ISSUES);
-  const [handoffs, setHandoffs] = usePersisted<Handoff[]>("handoff.notes", SEED_HANDOFFS);
-  const [checklist, setChecklist] = usePersisted<ChecklistItem[]>("handoff.checklist", SEED_CHECKLIST);
+  const [issues, setIssues] = usePersisted<Issue[]>("handoff.v2.issues", SEED_ISSUES);
+  const [handoffs, setHandoffs] = usePersisted<Handoff[]>("handoff.v2.notes", SEED_HANDOFFS);
+  const [checklist, setChecklist] = usePersisted<ChecklistItem[]>("handoff.v2.checklist", SEED_CHECKLIST);
   const [status, setStatus] = useState(() => liveStatus());
+  const [now, setNow] = useState(() => Date.now());
   const [from, setFrom] = useState<string>("night");
   const [to, setTo] = useState<string>("pre");
   const [note, setNote] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [update, setUpdate] = useState("");
 
   useEffect(() => {
-    const t = setInterval(() => setStatus(liveStatus()), 30_000);
+    const t = setInterval(() => {
+      setStatus(liveStatus());
+      setNow(Date.now());
+    }, 15_000);
     return () => clearInterval(t);
   }, []);
 
   const open = issues.filter((i) => i.status !== "Resolved");
-  const critical = open.filter((i) => i.severity === "Critical").length;
+  const openCritical = open.filter((i) => i.severity === "Critical");
   const doneCount = checklist.filter((c) => c.done).length;
+  const active = issues.find((i) => i.id === activeId);
+
+  const updateIssue = (id: string, fn: (i: Issue) => Issue) =>
+    setIssues((prev) => prev.map((i) => (i.id === id ? fn(i) : i)));
+
+  const logHandoff = (entry: Omit<Handoff, "id" | "at">) =>
+    setHandoffs((prev) => [{ ...entry, id: `H-${Date.now()}`, at: clockET() }, ...prev]);
 
   const addHandoff = () => {
     if (!note.trim()) return;
-    const { hour, minute } = nowET();
-    const at = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-    setHandoffs([
-      { id: `H-${Date.now()}`, from: from as SessionId, to: to as SessionId, author: "You", note: note.trim(), at },
-      ...handoffs,
-    ]);
+    logHandoff({ from: from as SessionId, to: to as SessionId, author: "You", note: note.trim() });
     setNote("");
   };
 
-  const resolve = (id: string) =>
-    setIssues(issues.map((i) => (i.id === id ? { ...i, status: "Resolved" } : i)));
+  const openRemediation = (id: string) => {
+    updateIssue(id, (i) => startRemediation(i, Date.now(), clockET()));
+    setActiveId(id);
+  };
+
+  const postUpdate = (escalate = false) => {
+    if (!active) return;
+    const text = escalate ? `Escalated to on-call lead${update.trim() ? `: ${update.trim()}` : ""}` : update.trim();
+    if (!text) return;
+    updateIssue(active.id, (i) => addUpdate(i, text, clockET(), escalate));
+    setUpdate("");
+  };
+
+  const resolveRemediation = () => {
+    if (!active) return;
+    const minutes = Math.max(1, Math.round((Date.now() - (active.remediation?.startedAt ?? Date.now())) / 60_000));
+    updateIssue(active.id, (i) => ({ ...addUpdate(i, "Resolved", clockET()), status: "Resolved" }));
+    logHandoff({
+      from: active.session,
+      to: active.session,
+      author: "You",
+      note: `Remediated ${active.id} (${active.title}) in ${minutes} min. All ${active.remediation?.steps.length ?? 0} runbook steps completed.`,
+    });
+    setActiveId(null);
+  };
+
+  const resolve = (id: string) => updateIssue(id, (i) => ({ ...i, status: "Resolved" }));
 
   const toggle = (id: string) =>
     setChecklist(checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c)));
@@ -110,14 +163,38 @@ export default function App() {
           </div>
         </div>
 
+        {openCritical.length > 0 && (
+          <section className="alert">
+            <h2>
+              {openCritical.length} critical {openCritical.length === 1 ? "issue needs" : "issues need"} remediation
+              <span className="muted"> · target {CRITICAL_TARGET_MINUTES} min from start</span>
+            </h2>
+            <ul>
+              {openCritical.map((i) => (
+                <li key={i.id}>
+                  <span className="mono">{i.id}</span>
+                  <span className="grow">{i.title}</span>
+                  {i.remediation?.escalated && <Badge variant="purple">Escalated</Badge>}
+                  <TargetBadge issue={i} now={now} />
+                  <Button size="sm" variant="destructive" onClick={() => openRemediation(i.id)}>
+                    {i.remediation ? "Continue remediation" : "Start remediation"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <StatsRow>
           <StatCard label="Open issues">
             <StatCardValue>{open.length}</StatCardValue>
-            <StatCardCaption>open or monitoring</StatCardCaption>
+            <StatCardCaption>open, monitoring or remediating</StatCardCaption>
           </StatCard>
           <StatCard label="Critical">
-            <StatCardValue>{critical}</StatCardValue>
-            <StatCardCaption>need action this shift</StatCardCaption>
+            <StatCardValue>{openCritical.length}</StatCardValue>
+            <StatCardCaption>
+              {openCritical.filter((i) => i.status === "Remediating").length} in remediation
+            </StatCardCaption>
           </StatCard>
           <StatCard label="Handoffs logged">
             <StatCardValue>{handoffs.length}</StatCardValue>
@@ -156,12 +233,26 @@ export default function App() {
                   </TableCell>
                   <TableCell>{i.owner}</TableCell>
                   <TableCell>
-                    <Badge variant={i.status === "Resolved" ? "success" : "default"}>{i.status}</Badge>
+                    <Badge
+                      variant={i.status === "Resolved" ? "success" : i.status === "Remediating" ? "orange" : "default"}
+                    >
+                      {i.status}
+                    </Badge>
                   </TableCell>
                   <TableCell>
-                    {i.status !== "Resolved" && (
-                      <Button size="sm" variant="secondary" onClick={() => resolve(i.id)}>
-                        Resolve
+                    {i.status !== "Resolved" &&
+                      (i.severity === "Critical" ? (
+                        <Button size="sm" variant="destructive" onClick={() => openRemediation(i.id)}>
+                          Remediate
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="secondary" onClick={() => resolve(i.id)}>
+                          Resolve
+                        </Button>
+                      ))}
+                    {i.status === "Resolved" && i.remediation && (
+                      <Button size="sm" variant="ghost" onClick={() => setActiveId(i.id)}>
+                        View remediation
                       </Button>
                     )}
                   </TableCell>
@@ -201,7 +292,8 @@ export default function App() {
               {handoffs.map((h) => (
                 <li key={h.id}>
                   <div className="muted">
-                    {h.at} ET · {sessionLabel(h.from)} → {sessionLabel(h.to)} · {h.author}
+                    {h.at} ET · {h.from === h.to ? sessionLabel(h.from) : `${sessionLabel(h.from)} → ${sessionLabel(h.to)}`} ·{" "}
+                    {h.author}
                   </div>
                   <div>{h.note}</div>
                 </li>
@@ -231,6 +323,93 @@ export default function App() {
           </button>
         </Footnote>
       </div>
+
+      <Sheet open={!!active} onOpenChange={(o) => !o && setActiveId(null)}>
+        <SheetContent side="right" defaultWidth={520}>
+          {active?.remediation && (
+            <>
+              <SheetHeader hasPadding>
+                <SheetTitle>
+                  Remediate {active.id}
+                </SheetTitle>
+                <SheetDescription>{active.title}</SheetDescription>
+              </SheetHeader>
+              <SheetBody scrollable>
+                <div className="stack sheet">
+                  <div className="meta">
+                    <Badge variant="destructive">Critical</Badge>
+                    <Badge variant={active.status === "Resolved" ? "success" : "orange"}>{active.status}</Badge>
+                    {active.remediation.escalated && <Badge variant="purple">Escalated</Badge>}
+                    {active.status !== "Resolved" && <TargetBadge issue={active} now={now} />}
+                    <span className="muted">
+                      Owner {active.owner} · {sessionLabel(active.session)} session
+                    </span>
+                  </div>
+
+                  <div>
+                    <h3>
+                      Runbook ({active.remediation.steps.filter((s) => s.done).length}/{active.remediation.steps.length})
+                    </h3>
+                    <ol className="checklist steps">
+                      {active.remediation.steps.map((s, idx) => (
+                        <li key={s.label}>
+                          <label className={s.done ? "done" : undefined}>
+                            <input
+                              type="checkbox"
+                              checked={s.done}
+                              disabled={active.status === "Resolved"}
+                              onChange={() => updateIssue(active.id, (i) => toggleStep(i, idx, clockET()))}
+                            />
+                            {s.label}
+                          </label>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  {active.status !== "Resolved" && (
+                    <div className="form">
+                      <Textarea
+                        placeholder="Add an update (what you tried, who you contacted)"
+                        value={update}
+                        onChange={(e) => setUpdate(e.target.value)}
+                        rows={2}
+                      />
+                      <div className="row-buttons">
+                        <Button variant="secondary" onClick={() => postUpdate()} disabled={!update.trim()}>
+                          Add update
+                        </Button>
+                        <Button
+                          variant="warning-muted"
+                          onClick={() => postUpdate(true)}
+                          disabled={active.remediation.escalated}
+                        >
+                          Escalate to on-call lead
+                        </Button>
+                        <Button variant="primary-accent" onClick={resolveRemediation} disabled={!canResolve(active)}>
+                          Mark resolved
+                        </Button>
+                      </div>
+                      {!canResolve(active) && <div className="muted">Complete every runbook step to resolve.</div>}
+                    </div>
+                  )}
+
+                  <div>
+                    <h3>Timeline</h3>
+                    <ul className="feed">
+                      {[...active.remediation.log].reverse().map((l, idx) => (
+                        <li key={idx}>
+                          <span className="muted mono">{l.at} ET</span> {l.text}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </SheetBody>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </PageLayout>
   );
 }

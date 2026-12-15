@@ -1,7 +1,7 @@
 import type { SessionId } from "./sessions";
 
 export type Severity = "Critical" | "High" | "Medium" | "Low";
-export type IssueStatus = "Open" | "Monitoring" | "Resolved";
+export type IssueStatus = "Open" | "Monitoring" | "Remediating" | "Resolved";
 
 export interface Issue {
   id: string;
@@ -11,6 +11,20 @@ export interface Issue {
   owner: string;
   status: IssueStatus;
   openedAt: string;
+  remediation?: Remediation;
+}
+
+export interface RemediationStep {
+  label: string;
+  done: boolean;
+}
+
+export interface Remediation {
+  steps: RemediationStep[];
+  /** Epoch ms when remediation started. */
+  startedAt: number;
+  escalated: boolean;
+  log: { at: string; text: string }[];
 }
 
 export interface Handoff {
@@ -34,6 +48,7 @@ export const SEED_ISSUES: Issue[] = [
   { id: "OPS-102", title: "Firm XYZ order rejects: credit limit not reloaded after pause", session: "night", severity: "Critical", owner: "Marcus L.", status: "Open", openedAt: "21:06" },
   { id: "OPS-103", title: "Late corporate action file for ticker ABCD", session: "pre", severity: "Medium", owner: "Dana K.", status: "Open", openedAt: "05:40" },
   { id: "OPS-104", title: "Client portal slow during opening auction", session: "regular", severity: "Low", owner: "Sam R.", status: "Resolved", openedAt: "09:31" },
+  { id: "OPS-106", title: "Night session halt on ticker WXYZ not lifted after volatility pause", session: "night", severity: "Critical", owner: "Priya N.", status: "Open", openedAt: "01:12" },
   { id: "OPS-105", title: "After-hours print flagged for review", session: "after", severity: "Medium", owner: "Alex T.", status: "Monitoring", openedAt: "17:22" },
 ];
 
@@ -50,3 +65,36 @@ export const SEED_CHECKLIST: ChecklistItem[] = [
   { id: "c4", label: "Run end-of-day reconciliation", done: false },
   { id: "c5", label: "Verify market data feeds reconnect before 9 PM", done: false },
 ];
+
+/** Minutes allowed to remediate a Critical issue. */
+export const CRITICAL_TARGET_MINUTES = 30;
+
+const DEFAULT_RUNBOOK = [
+  "Acknowledge the issue and page the on-call lead",
+  "Identify affected firms and tickers",
+  "Apply the fix or workaround",
+  "Confirm normal activity has resumed",
+  "Notify affected firms and update the handoff log",
+];
+
+// Runbook steps per issue; anything not listed uses DEFAULT_RUNBOOK.
+export const RUNBOOKS: Record<string, string[]> = {
+  "OPS-102": [
+    "Acknowledge and page the credit risk on-call",
+    "Confirm which firms failed the post-pause credit limit reload",
+    "Re-run the credit limit reload job for the affected firms",
+    "Verify firm XYZ orders are accepted again",
+    "Notify firm XYZ and record the root cause",
+  ],
+  "OPS-106": [
+    "Acknowledge and page the market operations lead",
+    "Confirm the volatility pause has expired for WXYZ",
+    "Check the order book is balanced before resuming",
+    "Lift the halt and publish the resume message",
+    "Monitor WXYZ trading for 10 minutes",
+  ],
+};
+
+export function runbookFor(issueId: string): string[] {
+  return RUNBOOKS[issueId] ?? DEFAULT_RUNBOOK;
+}
