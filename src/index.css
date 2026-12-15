@@ -145,7 +145,7 @@ body {
   flex-wrap: wrap;
 }
 
-.grow {
+.alert-title {
   flex: 1;
   min-width: 200px;
 }

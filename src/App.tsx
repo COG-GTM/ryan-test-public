@@ -178,7 +178,7 @@ export default function App() {
               {openCritical.map((i) => (
                 <li key={i.id}>
                   <span className="mono">{i.id}</span>
-                  <span className="grow">{i.title}</span>
+                  <span className="alert-title">{i.title}</span>
                   {i.remediation?.escalated && <Badge variant="purple">Escalated</Badge>}
                   <TargetBadge issue={i} now={now} />
                   <Button size="sm" variant="destructive" onClick={() => openRemediation(i.id)}>
