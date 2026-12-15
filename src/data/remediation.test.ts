@@ -27,6 +27,8 @@ describe("remediation", () => {
     expect(r.remediation!.escalated).toBe(true);
     expect(minutesLeft(r, t0 + 10 * 60_000)).toBe(20);
     expect(minutesLeft(r, t0 + 45 * 60_000)).toBe(-15);
+    expect(minutesLeft(r, t0 + 29.5 * 60_000)).toBe(1);
+    expect(minutesLeft(r, t0 + 30.5 * 60_000)).toBe(-1);
   });
 
   it("gives every open issue a runbook and a severity-based target", () => {

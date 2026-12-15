@@ -42,6 +42,6 @@ export function canResolve(issue: Issue): boolean {
 /** Minutes left before the severity target is missed (negative when overdue). */
 export function minutesLeft(issue: Issue, now: number): number | undefined {
   if (!issue.remediation) return undefined;
-  const elapsed = Math.max(0, Math.floor((now - issue.remediation.startedAt) / 60_000));
-  return TARGET_MINUTES[issue.severity] - elapsed;
+  const msLeft = TARGET_MINUTES[issue.severity] * 60_000 - Math.max(0, now - issue.remediation.startedAt);
+  return msLeft > 0 ? Math.ceil(msLeft / 60_000) : Math.floor(msLeft / 60_000);
 }
