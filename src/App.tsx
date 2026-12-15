@@ -112,6 +112,7 @@ export default function App() {
 
   const openRemediation = (id: string) => {
     updateIssue(id, (i) => startRemediation(i, Date.now(), clockET()));
+    setUpdate("");
     setActiveId(id);
   };
 
