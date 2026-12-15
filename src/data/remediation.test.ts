@@ -28,4 +28,14 @@ describe("remediation", () => {
     expect(minutesLeft(r, t0 + 10 * 60_000)).toBe(20);
     expect(minutesLeft(r, t0 + 45 * 60_000)).toBe(-15);
   });
+
+  it("gives every open issue a runbook and a severity-based target", () => {
+    const open = SEED_ISSUES.filter((i) => i.status !== "Resolved");
+    for (const issue of open) {
+      expect(startRemediation(issue, t0, "21:00").remediation!.steps.length).toBeGreaterThan(0);
+    }
+    const high = startRemediation(SEED_ISSUES.find((i) => i.id === "OPS-101")!, t0, "21:00");
+    expect(high.remediation!.steps.map((s) => s.label)).toEqual(RUNBOOKS["OPS-101"]);
+    expect(minutesLeft(high, t0 + 30 * 60_000)).toBe(90);
+  });
 });

@@ -25,10 +25,10 @@ import {
 } from "@devin/ds-kit";
 import { SESSIONS, liveStatus, nowET, type SessionId } from "./data/sessions";
 import {
-  CRITICAL_TARGET_MINUTES,
   SEED_CHECKLIST,
   SEED_HANDOFFS,
   SEED_ISSUES,
+  TARGET_MINUTES,
   type ChecklistItem,
   type Handoff,
   type Issue,
@@ -60,11 +60,17 @@ function usePersisted<T>(key: string, initial: T) {
   return [value, setValue] as const;
 }
 
+function formatMinutes(m: number): string {
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+}
+
 function TargetBadge({ issue, now }: { issue: Issue; now: number }) {
   const left = minutesLeft(issue, now);
   if (left === undefined) return <Badge variant="destructive">Not started</Badge>;
-  if (left < 0) return <Badge variant="warning-solid">{-left} min overdue</Badge>;
-  return <Badge variant={left <= 10 ? "warning" : "blue"}>{left} min left</Badge>;
+  if (left < 0) return <Badge variant="warning-solid">{formatMinutes(-left)} overdue</Badge>;
+  const nearlyDue = left <= TARGET_MINUTES[issue.severity] / 3;
+  return <Badge variant={nearlyDue ? "warning" : "blue"}>{formatMinutes(left)} left</Badge>;
 }
 
 export default function App() {
@@ -130,8 +136,6 @@ export default function App() {
     setActiveId(null);
   };
 
-  const resolve = (id: string) => updateIssue(id, (i) => ({ ...i, status: "Resolved" }));
-
   const toggle = (id: string) =>
     setChecklist(checklist.map((c) => (c.id === id ? { ...c, done: !c.done } : c)));
 
@@ -167,7 +171,7 @@ export default function App() {
           <section className="alert">
             <h2>
               {openCritical.length} critical {openCritical.length === 1 ? "issue needs" : "issues need"} remediation
-              <span className="muted"> · target {CRITICAL_TARGET_MINUTES} min from start</span>
+              <span className="muted"> · target {TARGET_MINUTES.Critical} min from start</span>
             </h2>
             <ul>
               {openCritical.map((i) => (
@@ -188,7 +192,7 @@ export default function App() {
         <StatsRow>
           <StatCard label="Open issues">
             <StatCardValue>{open.length}</StatCardValue>
-            <StatCardCaption>open, monitoring or remediating</StatCardCaption>
+            <StatCardCaption>{open.filter((i) => i.status === "Remediating").length} in remediation</StatCardCaption>
           </StatCard>
           <StatCard label="Critical">
             <StatCardValue>{openCritical.length}</StatCardValue>
@@ -219,6 +223,7 @@ export default function App() {
                 <TableHead>Severity</TableHead>
                 <TableHead>Owner</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Fix target</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -240,16 +245,24 @@ export default function App() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    {i.status !== "Resolved" &&
-                      (i.severity === "Critical" ? (
-                        <Button size="sm" variant="destructive" onClick={() => openRemediation(i.id)}>
-                          Remediate
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="secondary" onClick={() => resolve(i.id)}>
-                          Resolve
-                        </Button>
-                      ))}
+                    {i.status === "Resolved" ? (
+                      <span className="muted">Done</span>
+                    ) : i.remediation ? (
+                      <TargetBadge issue={i} now={now} />
+                    ) : (
+                      <span className="muted">{formatMinutes(TARGET_MINUTES[i.severity])}</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {i.status !== "Resolved" && (
+                      <Button
+                        size="sm"
+                        variant={i.severity === "Critical" ? "destructive" : "secondary"}
+                        onClick={() => openRemediation(i.id)}
+                      >
+                        {i.remediation ? "Continue" : "Remediate"}
+                      </Button>
+                    )}
                     {i.status === "Resolved" && i.remediation && (
                       <Button size="sm" variant="ghost" onClick={() => setActiveId(i.id)}>
                         View remediation
@@ -337,10 +350,11 @@ export default function App() {
               <SheetBody scrollable>
                 <div className="stack sheet">
                   <div className="meta">
-                    <Badge variant="destructive">Critical</Badge>
+                    <Badge variant={SEVERITY_VARIANT[active.severity]}>{active.severity}</Badge>
                     <Badge variant={active.status === "Resolved" ? "success" : "orange"}>{active.status}</Badge>
                     {active.remediation.escalated && <Badge variant="purple">Escalated</Badge>}
                     {active.status !== "Resolved" && <TargetBadge issue={active} now={now} />}
+                    <span className="muted">Target {formatMinutes(TARGET_MINUTES[active.severity])}</span>
                     <span className="muted">
                       Owner {active.owner} · {sessionLabel(active.session)} session
                     </span>

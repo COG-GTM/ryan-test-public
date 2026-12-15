@@ -66,8 +66,13 @@ export const SEED_CHECKLIST: ChecklistItem[] = [
   { id: "c5", label: "Verify market data feeds reconnect before 9 PM", done: false },
 ];
 
-/** Minutes allowed to remediate a Critical issue. */
-export const CRITICAL_TARGET_MINUTES = 30;
+/** Minutes allowed to remediate an issue, by severity. */
+export const TARGET_MINUTES: Record<Severity, number> = {
+  Critical: 30,
+  High: 120,
+  Medium: 240,
+  Low: 480,
+};
 
 const DEFAULT_RUNBOOK = [
   "Acknowledge the issue and page the on-call lead",
@@ -79,6 +84,13 @@ const DEFAULT_RUNBOOK = [
 
 // Runbook steps per issue; anything not listed uses DEFAULT_RUNBOOK.
 export const RUNBOOKS: Record<string, string[]> = {
+  "OPS-101": [
+    "Acknowledge and notify the market data on-call",
+    "Measure current latency on the APAC gateway",
+    "Fail over to the backup APAC gateway if latency stays above 2 ms",
+    "Confirm latency is back under 2 ms for 15 minutes",
+    "Notify APAC subscribers and update the handoff log",
+  ],
   "OPS-102": [
     "Acknowledge and page the credit risk on-call",
     "Confirm which firms failed the post-pause credit limit reload",
@@ -92,6 +104,18 @@ export const RUNBOOKS: Record<string, string[]> = {
     "Check the order book is balanced before resuming",
     "Lift the halt and publish the resume message",
     "Monitor WXYZ trading for 10 minutes",
+  ],
+  "OPS-103": [
+    "Contact the data vendor about the late ABCD file",
+    "Load the corporate action file once received",
+    "Check ABCD reference prices are adjusted",
+    "Confirm ABCD is ready before the regular session opens",
+  ],
+  "OPS-105": [
+    "Pull the flagged after-hours print and order details",
+    "Compare the print price against the prevailing market",
+    "Decide whether the trade stands or is busted",
+    "Notify the firms involved and record the decision",
   ],
 };
 

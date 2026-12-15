@@ -1,4 +1,4 @@
-import { CRITICAL_TARGET_MINUTES, runbookFor, type Issue } from "./seed";
+import { TARGET_MINUTES, runbookFor, type Issue } from "./seed";
 
 export function startRemediation(issue: Issue, now: number, at: string): Issue {
   if (issue.remediation) return { ...issue, status: "Remediating" };
@@ -39,9 +39,9 @@ export function canResolve(issue: Issue): boolean {
   return steps.length > 0 && steps.every((s) => s.done);
 }
 
-/** Minutes left before the Critical target is missed (negative when overdue). */
+/** Minutes left before the severity target is missed (negative when overdue). */
 export function minutesLeft(issue: Issue, now: number): number | undefined {
   if (!issue.remediation) return undefined;
   const elapsed = Math.max(0, Math.floor((now - issue.remediation.startedAt) / 60_000));
-  return CRITICAL_TARGET_MINUTES - elapsed;
+  return TARGET_MINUTES[issue.severity] - elapsed;
 }
