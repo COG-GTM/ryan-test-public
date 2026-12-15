@@ -170,6 +170,15 @@ body {
 
 .steps {
   gap: 10px;
+  counter-reset: step;
+}
+
+.steps label::before {
+  counter-increment: step;
+  content: counter(step) ".";
+  min-width: 1.25em;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--text-secondary));
 }
 
 .row-buttons {
